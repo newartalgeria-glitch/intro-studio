@@ -447,3 +447,15 @@ footer.legal a:hover{text-decoration:underline}
 
 .vcrop { position: absolute; border: 3px solid #ffd400; box-sizing: border-box; cursor: grab; touch-action: none; box-shadow: 0 0 0 9999px rgba(0,0,0,.5); z-index: 5; }
 .vcrop:active { cursor: grabbing; }
+
+/* photo reordering + parking track */
+.clip.pic { touch-action: none; cursor: grab; }
+.clip.pic.on { outline: 2px solid #fff; box-shadow: 0 0 0 2px var(--accent-d, #1f8f86); z-index: 2; }
+.clip.pic.lifted { opacity: .35; }
+.clip.pic.park { background-size: cover; background-repeat: no-repeat; background-position: center; }
+.tllane.park { background: repeating-linear-gradient(135deg, transparent 0 8px, rgba(127,127,127,.08) 8px 16px); }
+.tllane.park.hot { background: rgba(47, 179, 169, .18); }
+.dropline { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #ffb300; box-shadow: 0 0 0 1px rgba(0,0,0,.35); z-index: 8; pointer-events: none; }
+.phghost { position: fixed; width: 64px; height: 40px; border-radius: 6px; border: 2px solid #fff; background-size: cover; background-position: center; box-shadow: 0 4px 14px rgba(0,0,0,.45); pointer-events: none; z-index: 1000; opacity: .92; }
+.tl { user-select: none; -webkit-user-select: none; }
+.clip.pic { -webkit-user-drag: none; }

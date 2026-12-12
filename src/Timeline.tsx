@@ -14,7 +14,8 @@ export interface TlPhoto {
   thumb: string
   dur: number
 }
-export type Sel = { kind: 'text' | 'audio' | 'media'; id: number } | null
+export type Sel = { kind: 'text' | 'audio' | 'media' | 'photo'; id: number } | null
+export type PhotoDrop = { lane: 'main' | 'park'; index: number }
 
 export interface TlAudio {
   name: string
@@ -29,6 +30,10 @@ interface Props {
   t: number
   playing: boolean
   photos: TlPhoto[]
+  /** photos set aside on the second photo track: they are not part of the video */
+  parked: TlPhoto[]
+  /** a photo was dropped: move it to this position of the photo track or of the parking track */
+  onPhotoDrop: (id: number, to: PhotoDrop) => void
   /** long templates let the user time every photo; short ones do it themselves */
   editable: boolean
   texts: TextClip[]
@@ -52,6 +57,7 @@ interface Props {
 }
 
 const VMAX = 2
+const PARK_W = 64
 
 function Wave({ peaks, duration, inPt, outPt, w }: { peaks: Float32Array; duration: number; inPt: number; outPt: number; w: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
@@ -87,6 +93,12 @@ export function Timeline(p: Props) {
   }, [menu])
   const menuVal = useRef(5)
   const menuPhoto = menu ? p.photos.find((x) => x.id === menu.id) : undefined
+  const menuParked = menu ? p.parked.find((x) => x.id === menu.id) : undefined
+  const mainLane = useRef<HTMLDivElement>(null)
+  const parkLane = useRef<HTMLDivElement>(null)
+  const [ghost, setGhost] = useState<{ x: number; y: number; thumb: string } | null>(null)
+  const [drop, setDrop] = useState<{ lane: 'main' | 'park'; index: number; x: number } | null>(null)
+  const [dragId, setDragId] = useState<number | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   const [vw, setVw] = useState(520)
@@ -137,6 +149,73 @@ export function Timeline(p: Props) {
     }
     window.addEventListener('pointermove', mv)
     window.addEventListener('pointerup', up)
+  }
+
+  /** Press on a photo: a click selects it and moves the playhead, a drag moves it to any position or to the second photo track. */
+  const photoDrag = (e: React.PointerEvent, c: TlPhoto, from: 'main' | 'park', start: number) => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    p.onSel({ kind: 'photo', id: c.id })
+    const x0 = e.clientX
+    const y0 = e.clientY
+    let moving = false
+    // the drop line snaps to the nearest gap between clips, measured on the layout you see (the dragged clip's own slot stays where it is)
+    const srcMain = p.photos.findIndex((k) => k.id === c.id)
+    const srcPark = p.parked.findIndex((k) => k.id === c.id)
+    const target = (cx: number, cy: number) => {
+      const pr = parkLane.current?.getBoundingClientRect()
+      if (pr && cy >= pr.top && cy <= pr.bottom && cx >= pr.left - 20) {
+        const rel = cx - pr.left
+        const gap = Math.min(p.parked.length, Math.max(0, Math.round(rel / PARK_W)))
+        const index = srcPark >= 0 && srcPark < gap ? gap - 1 : gap
+        return { lane: 'park' as const, index, x: gap * PARK_W }
+      }
+      const mr = mainLane.current?.getBoundingClientRect()
+      if (mr && cy >= mr.top - 8 && cy <= mr.bottom + 8 && cx >= mr.left - 20) {
+        const time = (cx - mr.left) / px
+        let a = 0
+        let gap = 0
+        let best = Infinity
+        let gx = 0
+        for (let i = 0; i <= p.photos.length; i++) {
+          const d = Math.abs(time - a)
+          if (d < best) {
+            best = d
+            gap = i
+            gx = a
+          }
+          if (i < p.photos.length) a += p.photos[i].dur
+        }
+        const index = srcMain >= 0 && srcMain < gap ? gap - 1 : gap
+        return { lane: 'main' as const, index, x: gx * px }
+      }
+      return null
+    }
+    const mv = (ev: PointerEvent) => {
+      if (!moving && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return
+      moving = true
+      setDragId(c.id)
+      setGhost({ x: ev.clientX, y: ev.clientY, thumb: c.thumb })
+      setDrop(target(ev.clientX, ev.clientY))
+    }
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', mv)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      setGhost(null)
+      setDrop(null)
+      setDragId(null)
+      if (!moving) {
+        if (from === 'main') p.onSeek(start)
+        return
+      }
+      const tg = target(ev.clientX, ev.clientY)
+      if (tg) p.onPhotoDrop(c.id, { lane: tg.lane, index: tg.index })
+    }
+    window.addEventListener('pointermove', mv)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   }
 
   const step = [1, 2, 5, 10, 15, 30, 60].find((s) => s * px >= 64) ?? 120
@@ -196,13 +275,13 @@ export function Timeline(p: Props) {
 
           <div className="tlrow">
             <div className="tllab">{t9.tlPhotosLab}</div>
-            <div className="tllane photo" style={{ width }} onPointerDown={seekAt}>
+            <div className="tllane photo" ref={mainLane} style={{ width }} onPointerDown={(e) => { p.onSel(null); seekAt(e) }}>
               {p.photos.length === 0 && <div className="clip ghost" style={{ left: 0, width }}>{t9.tlSample}</div>}
               {p.editable &&
                 clips.map((c) => (
                   <div
                     key={c.id}
-                    className="clip pic"
+                    className={'clip pic' + (p.sel?.kind === 'photo' && p.sel.id === c.id ? ' on' : '') + (dragId === c.id ? ' lifted' : '')}
                     style={{ left: c.start * px, width: Math.max(4, c.dur * px - 1), backgroundImage: `url(${c.thumb})` }}
                     title={`${c.dur.toFixed(1)} ${t9.tlSeconds}`}
                     onContextMenu={(e) => {
@@ -211,20 +290,19 @@ export function Timeline(p: Props) {
                       menuVal.current = c.dur
                       setMenu({ id: c.id, x: e.clientX, y: e.clientY })
                     }}
-                    onPointerDown={(e) => {
-                      e.stopPropagation()
-                      p.onSeek(c.start)
-                    }}
+                    onPointerDown={(e) => photoDrag(e, c, 'main', c.start)}
                   >
                     <i
                       className="grip"
                       onPointerDown={(e) => {
+                        p.onSel({ kind: 'photo', id: c.id })
                         const d0 = c.dur
                         drag(e, (dt) => p.onDur(c.id, clamp(Math.round((d0 + dt) * 2) / 2, 2, 40)))
                       }}
                     />
                   </div>
                 ))}
+              {drop?.lane === 'main' && <i className="dropline" style={{ left: drop.x }} />}
               {p.editable &&
                 p.extra.map((c, i) => {
                   const start = acc + p.extra.slice(0, i).reduce((a, b) => a + b.dur, 0)
@@ -234,6 +312,28 @@ export function Timeline(p: Props) {
                 p.photos.map((c, i) => (
                   <div key={c.id} className="clip pic dim" style={{ left: i * even * px, width: Math.max(4, even * px - 1), backgroundImage: `url(${c.thumb})` }} />
                 ))}
+            </div>
+          </div>
+
+          <div className="tlrow">
+            <div className="tllab" title={t9.tlParkHint}>{t9.tlPhotos2Lab}</div>
+            <div className={'tllane photo park' + (drop?.lane === 'park' ? ' hot' : '')} ref={parkLane} style={{ width }} onPointerDown={(e) => { p.onSel(null); seekAt(e) }}>
+              {p.parked.length === 0 && <div className="clip ghost" style={{ left: 0, width: Math.min(width, 460) }}>{t9.tlParkHint}</div>}
+              {p.parked.map((c, i) => (
+                <div
+                  key={c.id}
+                  className={'clip pic park' + (p.sel?.kind === 'photo' && p.sel.id === c.id ? ' on' : '') + (dragId === c.id ? ' lifted' : '')}
+                  style={{ left: i * PARK_W, width: PARK_W - 3, backgroundImage: `url(${c.thumb})` }}
+                  title={t9.tlParkOut}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setMenu({ id: c.id, x: e.clientX, y: e.clientY })
+                  }}
+                  onPointerDown={(e) => photoDrag(e, c, 'park', 0)}
+                />
+              ))}
+              {drop?.lane === 'park' && <i className="dropline" style={{ left: drop.x }} />}
             </div>
           </div>
 
@@ -399,6 +499,13 @@ export function Timeline(p: Props) {
           <div className="playhead" style={{ left: LAB + t * px }} />
         </div>
       </div>
+      {menu && menuParked && (
+        <div className="ctx" style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - 120) }} onPointerDown={(e) => e.stopPropagation()}>
+          <b>{t9.tlParkOut}</b>
+          <button className="danger" onClick={() => { p.onRemove(menu.id); setMenu(null) }}>✕</button>
+        </div>
+      )}
+      {ghost && <div className="phghost" style={{ left: ghost.x + 10, top: ghost.y + 10, backgroundImage: `url(${ghost.thumb})` }} />}
       {menu && menuPhoto && (
         <div className="ctx" style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - 320) }} onPointerDown={(e) => e.stopPropagation()}>
           <b>

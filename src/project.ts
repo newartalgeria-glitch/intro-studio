@@ -14,6 +14,8 @@ export interface ProjectFile {
   app: 'nadir-photo-album'
   version: 1 | 2 | 3 | 4
   durs?: number[]
+  /** how many of the LAST photos (and durs) were set aside on the second photo track */
+  parked?: number
   length?: number
   wins?: Partial<Wins>
   data: IntroData
@@ -114,6 +116,7 @@ export async function parseProject(file: File): Promise<{
   customs: { pic: Pic; thumb: string }[]
   transition: Transition
   durs: number[]
+  parked: number
   length: number
   wins: Partial<Wins>
   texts: TextClip[]
@@ -134,7 +137,7 @@ export async function parseProject(file: File): Promise<{
   }
   const media = []
   for (const m of j.media ?? []) media.push({ clip: m.clip, blob: await (await fetch(m.dataUrl)).blob() })
-  return { media, data: j.data, styles: j.styles ?? {}, tplId: j.tplId, photos, overlays: j.overlays ?? [], customs, transition: j.transition ?? 'fade', durs: j.durs ?? [], length: j.length ?? 180, wins: j.wins ?? {}, texts: j.texts ?? [], audio: j.audio ?? null }
+  return { media, data: j.data, styles: j.styles ?? {}, tplId: j.tplId, photos, overlays: j.overlays ?? [], customs, transition: j.transition ?? 'fade', durs: j.durs ?? [], parked: j.parked ?? 0, length: j.length ?? 180, wins: j.wins ?? {}, texts: j.texts ?? [], audio: j.audio ?? null }
 }
 
 export function overlayToDataUrl(p: Pic) {

@@ -118,6 +118,8 @@ export default function App() {
   const [music, setMusic] = useState<Music | null>(null)
   const [aclips, setAclips] = useState<AudioClip[]>([])
   const [photos, setPhotos] = useState<Photo[]>([])
+  /** photos set aside on the second photo track: kept in the project, not in the video */
+  const [parked, setParked] = useState<Photo[]>([])
   const [overlays, setOverlays] = useState<OverlayItem[]>([])
   const [customs, setCustoms] = useState<Custom[]>([])
   const [transition, setTransition] = useState<Transition>('auto')
@@ -277,6 +279,7 @@ export default function App() {
   // ---- undo: remembers the project state before each burst of edits ----
   interface Snap {
     photos: Photo[]
+    parked: Photo[]
     texts: TextClip[]
     mclips: MediaClip[]
     aclips: AudioClip[]
@@ -286,13 +289,13 @@ export default function App() {
     tplId: string
     length: number
   }
-  const snapNow: Snap = { photos, texts, mclips, aclips, music, overlays, transition, tplId, length }
+  const snapNow: Snap = { photos, parked, texts, mclips, aclips, music, overlays, transition, tplId, length }
   const settled = useRef<Snap>(snapNow)
   const stack = useRef<Snap[]>([])
   const skipHist = useRef(false)
   const resetUntil = useRef(0)
   useEffect(() => {
-    const s: Snap = { photos, texts, mclips, aclips, music, overlays, transition, tplId, length }
+    const s: Snap = { photos, parked, texts, mclips, aclips, music, overlays, transition, tplId, length }
     if (skipHist.current) {
       skipHist.current = false
       settled.current = s
@@ -311,12 +314,13 @@ export default function App() {
       setUndoN(stack.current.length)
     }, 350)
     return () => clearTimeout(h)
-  }, [photos, texts, mclips, aclips, music, overlays, transition, tplId, length])
+  }, [photos, parked, texts, mclips, aclips, music, overlays, transition, tplId, length])
   const undo = () => {
     const p = stack.current.pop()
     if (!p) return
     skipHist.current = true
     setPhotos(p.photos)
+    setParked(p.parked)
     setTexts(p.texts)
     setMclips(p.mclips)
     setAclips(p.aclips)
@@ -397,7 +401,10 @@ export default function App() {
   }
   const removeSel = () => {
     if (!sel) return
-    if (sel.kind === 'media') {
+    if (sel.kind === 'photo') {
+      setPhotos((l) => l.filter((k) => k.id !== sel.id))
+      setParked((l) => l.filter((k) => k.id !== sel.id))
+    } else if (sel.kind === 'media') {
       setMclips((l) => l.filter((k) => k.id !== sel.id))
     } else if (sel.kind === 'text') setTexts((l) => l.filter((k) => k.id !== sel.id))
     else setAclips((l) => l.filter((c) => c.id !== sel.id))
@@ -459,6 +466,7 @@ export default function App() {
     if (!next) return
     if (next.sec) {
       setPhotos((l) => l.map((p) => ({ ...p, dur: next.sec! })))
+      setParked((l) => l.map((p) => ({ ...p, dur: next.sec! })))
       setAllSec(next.sec)
     }
     setTplId(id)
@@ -467,7 +475,7 @@ export default function App() {
 
   const addFiles = async (files: FileList | File[]) => {
     const list = Array.from(files).filter((f) => f.type.startsWith('image/'))
-    const room = MAX_PHOTOS - photos.length
+    const room = MAX_PHOTOS - photos.length - parked.length
     const out: Photo[] = []
     for (const f of list.slice(0, Math.max(0, room))) {
       try {
@@ -490,6 +498,18 @@ export default function App() {
       return n
     })
 
+  /** A photo was dragged on the timeline: take it out of wherever it is and put it at the chosen place of the photo track (in the video) or of the second track (set aside). */
+  const dropPhoto = (id: number, to: { lane: 'main' | 'park'; index: number }) => {
+    const src = photos.find((x) => x.id === id) ?? parked.find((x) => x.id === id)
+    if (!src) return
+    const nm = photos.filter((x) => x.id !== id)
+    const np = parked.filter((x) => x.id !== id)
+    if (to.lane === 'main') nm.splice(Math.min(Math.max(0, to.index), nm.length), 0, src)
+    else np.splice(Math.min(Math.max(0, to.index), np.length), 0, src)
+    setPhotos(nm)
+    setParked(np)
+  }
+
   const newProject = () => {
     if (!window.confirm(t9.confirmNew)) return
     resetUntil.current = Date.now() + 1500
@@ -500,6 +520,7 @@ export default function App() {
     setMusic(null)
     setAclips([])
     setPhotos([])
+    setParked([])
     setOverlays([])
     setCustoms([])
     setTransition('auto')
@@ -527,7 +548,8 @@ export default function App() {
     const file: ProjectFile = {
       app: 'nadir-photo-album',
       version: 4,
-      durs: photos.map((p) => p.dur),
+      durs: [...photos, ...parked].map((p) => p.dur),
+      parked: parked.length,
       length,
       data: NO_DATA,
       styles: NO_STYLES,
@@ -535,7 +557,7 @@ export default function App() {
       media: await Promise.all(mclips.filter((k) => mediaSrc(k.id)).map(async (k) => ({ clip: k, dataUrl: await blobToDataUrl(mediaSrc(k.id)!.blob) }))),
       audio: music ? { name: music.name, dataUrl: music.dataUrl, volume: music.volume, clips: aclips } : null,
       tplId,
-      photos: photos.map((p) => photoToDataUrl(p.pic)),
+      photos: [...photos, ...parked].map((p) => photoToDataUrl(p.pic)),
       overlays: overlays.map((o) => (o.custom === undefined ? o : { ...o, custom: customs.findIndex((c) => c.id === o.custom) })),
       customs: customs.map((c) => overlayToDataUrl(c.pic)),
       transition,
@@ -577,7 +599,10 @@ export default function App() {
       setTplId(known ? id : 'wedding:1')
       setOccTab(known ? known.occasion : 'wedding')
       setLength(0)
-      setPhotos(p.photos.map((x, i) => ({ id: idRef.current++, ...x, dur: p.durs[i] ?? DEFAULT_PHOTO_SEC })))
+      const all = p.photos.map((x, i) => ({ id: idRef.current++, ...x, dur: p.durs[i] ?? DEFAULT_PHOTO_SEC }))
+      const nPark = Math.min(Math.max(0, p.parked), all.length)
+      setPhotos(all.slice(0, all.length - nPark))
+      setParked(all.slice(all.length - nPark))
       const cs = p.customs.map((x) => ({ id: idRef.current++, ...x }))
       setCustoms(cs)
       setOverlays(
@@ -1373,6 +1398,8 @@ export default function App() {
           t={t}
           playing={playing}
           photos={photos.map((p) => ({ id: p.id, thumb: p.thumb, dur: p.dur }))}
+          parked={parked.map((p) => ({ id: p.id, thumb: p.thumb, dur: p.dur }))}
+          onPhotoDrop={dropPhoto}
           editable
           texts={texts}
           mclips={mclips}
@@ -1389,8 +1416,14 @@ export default function App() {
           length={length}
           onLength={setLength}
           extra={rc.durs.slice(rc.real).map((d, i) => ({ dur: d, thumb: photos[(rc.real + i) % Math.max(1, photos.length)]?.thumb ?? '' }))}
-          onDurAll={(d) => setPhotos((l) => l.map((p) => ({ ...p, dur: d })))}
-          onRemove={(id) => setPhotos((l) => l.filter((p) => p.id !== id))}
+          onDurAll={(d) => {
+            setPhotos((l) => l.map((p) => ({ ...p, dur: d })))
+            setParked((l) => l.map((p) => ({ ...p, dur: d })))
+          }}
+          onRemove={(id) => {
+            setPhotos((l) => l.filter((p) => p.id !== id))
+            setParked((l) => l.filter((p) => p.id !== id))
+          }}
         />
 
         {msg && (
