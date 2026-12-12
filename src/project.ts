@@ -16,6 +16,9 @@ export interface ProjectFile {
   durs?: number[]
   /** how many of the LAST photos (and durs) were set aside on the second photo track */
   parked?: number
+  /** start second and track (0 or 1) of every photo */
+  starts?: number[]
+  tracks?: number[]
   length?: number
   wins?: Partial<Wins>
   data: IntroData
@@ -117,6 +120,8 @@ export async function parseProject(file: File): Promise<{
   transition: Transition
   durs: number[]
   parked: number
+  starts: number[] | null
+  tracks: number[] | null
   length: number
   wins: Partial<Wins>
   texts: TextClip[]
@@ -137,7 +142,7 @@ export async function parseProject(file: File): Promise<{
   }
   const media = []
   for (const m of j.media ?? []) media.push({ clip: m.clip, blob: await (await fetch(m.dataUrl)).blob() })
-  return { media, data: j.data, styles: j.styles ?? {}, tplId: j.tplId, photos, overlays: j.overlays ?? [], customs, transition: j.transition ?? 'fade', durs: j.durs ?? [], parked: j.parked ?? 0, length: j.length ?? 180, wins: j.wins ?? {}, texts: j.texts ?? [], audio: j.audio ?? null }
+  return { media, data: j.data, styles: j.styles ?? {}, tplId: j.tplId, photos, overlays: j.overlays ?? [], customs, transition: j.transition ?? 'fade', durs: j.durs ?? [], parked: j.parked ?? 0, starts: j.starts ?? null, tracks: j.tracks ?? null, length: j.length ?? 180, wins: j.wins ?? {}, texts: j.texts ?? [], audio: j.audio ?? null }
 }
 
 export function overlayToDataUrl(p: Pic) {
