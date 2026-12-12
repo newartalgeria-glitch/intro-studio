@@ -113,7 +113,14 @@ export default function App() {
   const [texts, setTexts] = useState<TextClip[]>([])
   const [mclips, setMclips] = useState<MediaClip[]>([])
   const [picking, setPicking] = useState(false)
-  const [sel, setSel] = useState<Sel>(null)
+  const [sel, setSelRaw] = useState<Sel>(null)
+  // photos selected together on the timeline (the one in `sel` is the last picked)
+  const [psel, setPsel] = useState<number[]>([])
+  const setSel = (s: Sel) => {
+    setSelRaw(s)
+    if (!s || s.kind !== 'photo') setPsel([])
+    else setPsel((l) => (l.includes(s.id) ? l : [s.id]))
+  }
   const [modal, setModal] = useState<string | null>(null)
   const [music, setMusic] = useState<Music | null>(null)
   const [aclips, setAclips] = useState<AudioClip[]>([])
@@ -426,8 +433,9 @@ export default function App() {
   const removeSel = () => {
     if (!sel) return
     if (sel.kind === 'photo') {
-      setPhotos((l) => l.filter((k) => k.id !== sel.id))
-      setParked((l) => l.filter((k) => k.id !== sel.id))
+      const gone = new Set([...psel, sel.id])
+      setPhotos((l) => l.filter((k) => !gone.has(k.id)))
+      setParked((l) => l.filter((k) => !gone.has(k.id)))
     } else if (sel.kind === 'media') {
       setMclips((l) => l.filter((k) => k.id !== sel.id))
     } else if (sel.kind === 'text') setTexts((l) => l.filter((k) => k.id !== sel.id))
@@ -522,14 +530,17 @@ export default function App() {
       return n
     })
 
-  /** A photo was dragged on the timeline: take it out of wherever it is and put it at the chosen place of the photo track (in the video) or of the second track (set aside). */
-  const dropPhoto = (id: number, to: { lane: 'main' | 'park'; index: number }) => {
-    const src = photos.find((x) => x.id === id) ?? parked.find((x) => x.id === id)
-    if (!src) return
-    const nm = photos.filter((x) => x.id !== id)
-    const np = parked.filter((x) => x.id !== id)
-    if (to.lane === 'main') nm.splice(Math.min(Math.max(0, to.index), nm.length), 0, src)
-    else np.splice(Math.min(Math.max(0, to.index), np.length), 0, src)
+  /** Photos were dragged on the timeline: take them out of wherever they are and put them, in their current order, at the chosen gap of the photo track (in the video) or of the second track (set aside). */
+  const dropPhoto = (ids: number[], to: { lane: 'main' | 'park'; index: number }) => {
+    const set = new Set(ids)
+    const grp = [...photos, ...parked].filter((x) => set.has(x.id))
+    if (!grp.length) return
+    const lane = to.lane === 'main' ? photos : parked
+    // the gap was measured with the dragged photos still in place: count only the ones that stay in front of it
+    const at = lane.slice(0, Math.max(0, to.index)).filter((x) => !set.has(x.id)).length
+    const nm = photos.filter((x) => !set.has(x.id))
+    const np = parked.filter((x) => !set.has(x.id))
+    ;(to.lane === 'main' ? nm : np).splice(at, 0, ...grp)
     setPhotos(nm)
     setParked(np)
   }
@@ -1424,6 +1435,8 @@ export default function App() {
           photos={photos.map((p) => ({ id: p.id, thumb: p.thumb, dur: p.dur }))}
           parked={parked.map((p) => ({ id: p.id, thumb: p.thumb, dur: p.dur }))}
           onPhotoDrop={dropPhoto}
+          psel={psel}
+          onPSel={setPsel}
           editable
           texts={texts}
           mclips={mclips}
@@ -1445,8 +1458,10 @@ export default function App() {
             setParked((l) => l.map((p) => ({ ...p, dur: d })))
           }}
           onRemove={(id) => {
-            setPhotos((l) => l.filter((p) => p.id !== id))
-            setParked((l) => l.filter((p) => p.id !== id))
+            const gone = new Set(psel.includes(id) ? psel : [id])
+            setPhotos((l) => l.filter((p) => !gone.has(p.id)))
+            setParked((l) => l.filter((p) => !gone.has(p.id)))
+            setPsel([])
           }}
         />
 
