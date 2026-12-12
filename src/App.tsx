@@ -164,6 +164,30 @@ export default function App() {
   const [allSec, setAllSec] = useState(DEFAULT_PHOTO_SEC)
 
   const stage = useRef<HTMLCanvasElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
+  // the preview takes the height left over by everything under it (timeline rows, controls), so no track is ever pushed off-screen
+  useLayoutEffect(() => {
+    const main = mainRef.current
+    if (!main) return
+    const fit = () => {
+      const st = main.querySelector('.stage') as HTMLElement | null
+      const tl = main.querySelector('.tl') as HTMLElement | null
+      if (!st || !tl) return
+      const a = st.getBoundingClientRect()
+      const b = tl.getBoundingClientRect()
+      const below = Math.ceil(a.top + main.scrollTop + (b.bottom - a.bottom) + 12)
+      main.style.setProperty('--below', below + 'px')
+    }
+    fit()
+    const ro = new ResizeObserver(fit)
+    const tl = main.querySelector('.tl')
+    if (tl) ro.observe(tl)
+    window.addEventListener('resize', fit)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', fit)
+    }
+  })
   const idRef = useRef(1)
   const uidRef = useRef(1)
   const player = useRef(new Player())
@@ -1157,7 +1181,7 @@ export default function App() {
         <a href="contact.html">{t9.navContact}</a>
       </footer>
 
-      <main className="main">
+      <main className="main" ref={mainRef}>
         <div className="stagerow">
           <div className="stage">
             <canvas ref={stage} width={960} height={540} onPointerDown={() => setSel(null)} />
